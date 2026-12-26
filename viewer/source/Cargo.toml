@@ -1,0 +1,20 @@
+[package]
+name = "life-multicore"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+description = "Game of Life viewer that runs gol_engines on all CPU cores"
+
+[dependencies]
+gol_engines = { path = "gol_engines" }
+flate2 = "1.1"
+gif = "0.14"
+openh264 = "0.9"
+libc = "0.2"
+num_cpus = "1.17"
+rand = "0.9"
+tiny_http = "0.12"
+
+[profile.release]
+lto = true
+codegen-units = 1

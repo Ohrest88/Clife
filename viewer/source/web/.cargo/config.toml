@@ -1,0 +1,10 @@
+[build]
+target = "wasm32-unknown-unknown"
+
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "-Ctarget-feature=+simd128,+bulk-memory,+sign-ext,+nontrapping-fptoint",
+  "--cfg", "getrandom_backend=\"custom\"",
+  "-Clink-arg=-zstack-size=16777216",
+  "-Clink-arg=--max-memory=4294967296",
+]

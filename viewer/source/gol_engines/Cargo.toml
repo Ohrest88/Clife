@@ -1,0 +1,38 @@
+# Copy of github.com/das67333/gol_engines at commit df4f0ab, with a drawing module added (src/quadtree/view.rs)
+# and all nodes stored in one memory region (src/quadtree/hashtable/region.rs).
+# The command-line tool, benchmarks and tests were left out.
+[package]
+name = "gol_engines"
+version = "0.3.2"
+edition = "2024"
+description = "Tools for Conway's Game of Life"
+repository = "https://github.com/das67333/gol_engines"
+readme = "README.md"
+authors = ["Suleiman Kazimov <solomon67334@gmail.com>"]
+license = "GPL-3.0"
+keywords = ["game-of-life", "simd", "hashlife", "streamlife"]
+categories = ["algorithms", "concurrency", "simulation"]
+include = ["src/**/*.rs", "Cargo.toml", "README.md", "LICENSE", "LICENSES/*.txt"]
+
+[features]
+# Gather and print per-thread runtime statistics.
+# Opt in with `--features statistics`; otherwise the recording/printing code paths are eliminated entirely.
+statistics = []
+# default = ["statistics"]
+
+[dependencies]
+ahash = "0.8"
+anyhow = "1.0"
+crossbeam = "0.8"
+flate2 = "1.1"
+
+
+num-bigint = "0.4"
+rand = "0.9"
+rand_chacha = "0.9"
+smallvec = "1.15"
+
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libc = "0.2"
+mimalloc = "0.1"
