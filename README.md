@@ -4,7 +4,6 @@ Clife is a compiler pipeline that turns programs written in a subset of C into s
 
 ![Cube in Conway's Game of Life](docs/cube_zoom_small_.gif)
 
-
 <p align="left"><em>Above: The cube running in Life, shown at two scales: the whole field at 2,919,628,800 generations per second, and a zoomed-in view at 5 generations per second.</em></p>
 
 <p align="center">
@@ -12,11 +11,10 @@ Clife is a compiler pipeline that turns programs written in a subset of C into s
   <img src="docs/fire_life.gif" width="37%" alt="the fire running in Life">
   <img src="docs/cube_life.gif" width="36.7%" alt="the cube running in Life">
 </p>
+
 <p align="center"><em>Tetris, a fire and a cube, made in the same way. Seen from far away, and speeded up. Tetris is technically playable in real time (5+ frames per second depending on machine, currently no interactive input is wired) </em></p>
 
-The programmable "display" also lives in Game of life, it is made of cells. The final .mc is self-contained, this means it can be opened, for example in Golly, but it would be much slower (and possibly hangig), this repo provides two viewers that are much faster on these patterns: a program for Linux, and a web page. Both reuse [gol_engines](https://github.com/das67333/gol_engines), an existing Game of Life simulator, for ordinary patterns, and add a custom HashLife for these circuits. The web page contains the same Rust simulation code as the program, compiled to WebAssembly. 
-
-
+The programmable "display" also lives in Game of life, it is made of cells. The final .mc is self-contained, this means it can be opened, for example in Golly, but it would be much slower (and possibly hangig), this repo provides two viewers that are much faster on these patterns: a program for Linux, and a web page. Both reuse [gol_engines](https://github.com/das67333/gol_engines), an existing Game of Life simulator, for ordinary patterns, and add a custom HashLife for these circuits. The web page contains the same Rust simulation code as the program, compiled to WebAssembly.
 
 A WIP pipeline version 2 with a memory is in progress, increasing options of what's possible, and has drawn its [first picture of a Doom-format level](#work-in-progress-version-2):
 
@@ -26,8 +24,10 @@ A WIP pipeline version 2 with a memory is in progress, increasing options of wha
 
 **Want to run it?** From the root of the repo, on 64-bit Linux (x86-64), or Windows with WSL:
 
-    chmod +x viewer/life-multicore
-    ./viewer/life-multicore patterns/tetris.mc
+```bash
+chmod +x viewer/life-multicore
+./viewer/life-multicore patterns/tetris.mc
+```
 
 Or open `viewer/life-web.html` in a browser and drop in `patterns/tetris.mc`. In either viewer, enter `19660800` into **Picture every**, select **Screen: measured greys** and press **Play**. See [part 7](#7-the-programs) for the other patterns.
 
@@ -57,7 +57,7 @@ Here, the main idea was to remove the computer itself, which removes a few layer
 10. [Related work](#10-related-work)
 11. [licences](#licences)
 
-# 1: Overview
+## 1: Overview
 
 This work leaves the computer out. If the program says `a + b`, there is an adder at one place in the pattern, and it only ever adds
 `a` and `b`. If the program has a variable, there is a piece of memory for exactly that variable. This is how a chip is designed when it only
@@ -71,7 +71,8 @@ So the project has two halves that meet in the middle:
 ### Walkthrough
 
 Between your C file and the pattern, several steps hand their work to each other. Some of them exist already, others were written for this project.
-```
+
+```text
                    prog.c
                      |
 clang                |   compiles C code to LLVM Intermediate Representation          
@@ -89,10 +90,11 @@ the viewer           |   runs Conway's rules
                      v
                    pictures
 ```
+
 You type one command, `c2mc.py`, and it calls all of them in this order. No program in this list has to know the whole story: clang
 knows nothing about Life, and the viewer knows nothing about C.
 
-# 2: Ships, gates and tiles
+## 2: Ships, gates and tiles
 
 *The gates in this part were designed by Nicholas Carlini. The files used here are from Magnus Myreen and Mario Carneiro, who proved that they work.
 Clife uses fifteen of them, turned them in all directions and tested them (`celllib.py`).*
@@ -156,12 +158,11 @@ In early versions of this project, there was no automatic placement. The positio
 
 Now an algorithm does that for any circuit (see part 5). It works because all the gates have the same shape, an old trick of chip designers called the *standard cell*. The ones used here were designed by Carlini, in the version by Myreen and Carneiro: squares of 150 x 150 cells, the box you see in the pictures.
 
-
 Before a tile may be used, `celllib.py` puts it on a test bench, in all four directions. Random bits fly in. The right bits have to come
 out, nothing may escape through the sides, and it notes how many ticks the gadget takes. That number matters: in the next part everything
 depends on arriving at the right time.
 
-# 3: Memory, clock and screen
+## 3: Memory, clock and screen
 
 *Built from the tiles of part 2. The concepts for register and the clock come from Myreen and Carneiro. The versions here are adapted for this project. (`pack.py`, `pixel4.py`, `screen4.py`)*
 
@@ -177,7 +178,9 @@ The loop is at the top right. Ships go round in it, one lap takes 22 ticks (the 
 new bit, the clock gives a short signal. While it is on, one AND gate lets the new data into the loop and another AND gate
 blocks the old data. The clock stays on for 24 ticks, longer than one complete turn of the 22-tick loop. This allows every old bit slot in the loop to be replaced by the new constant stream. This is the formula of a *gated D latch*:
 
-    loop = (data AND clock)  OR  (loop AND NOT clock)
+```text
+loop = (data AND clock)  OR  (loop AND NOT clock)
+```
 
 Here it stores a 1 and later a 0. Data comes in at the top left, the clock at the bottom left, and the stored bit leaves at the top right. Watch
 how the data input changes to 0 and nothing happens until the clock comes:
@@ -271,7 +274,7 @@ So the picture is drawn one column at a time, and each pixel remembers its shade
 
 *The first picture of the raycaster, from far away.*
 
-# 4: From C to gates
+## 4: From C to gates
 
 Now from the other side. Here is a complete program, [bar.c](compiler/examples/bar.c). It moves a white bar across a screen of 8 x 8 pixels, for ever.
 We follow it from here to the last cell.
@@ -307,7 +310,7 @@ needs to know where it is. That is the approach of this project.
 clang is a C compiler, halfway through its work, clang has a version of the program in which each line does one tiny thing. It is the LLVM IR, the intermediate representation. Normally clang
  then goes on and makes instructions for a processor, but we don't let it go that far. Here is a simplified illustration of the IR:
 
-```
+```text
 for.body:
   %cmp6 = icmp eq i32 %x, %bar               compare x with bar
   %cond = select i1 %cmp6, i32 255, i32 0    if equal take 255, else 0
@@ -363,7 +366,7 @@ Yosys is an existing free program that people use to design real chips.
 Here, a tile can only do AND, OR, NOT and half adding, so `==` and `?:` are built from those primitives. Two numbers are equal if no bit differs, and that is how
 Yosys builds, for example, `x == bar`:
 
-```
+```text
 d0    = x[0] XOR bar[0]                                 1 if the lowest bits differ
 d1    = (x[1] AND NOT bar[1]) OR (bar[1] AND NOT x[1])  the same for the next bit, built in another way
 ...
@@ -381,7 +384,7 @@ That is only a suspicion: perhaps they would differ next week. So it asks an exi
 
 The solver has to prove by induction that they can't: the registers start at zero, and if all the guessed equalities hold now, they must still hold after the next clock, for any values of the input pins. If it finds a case where a guess is wrong, that guess is dropped, and it tries again. Only what is proven is used: registers that are always equal become one, and registers that are always zero disappear. Registers that cannot affect an output are removed separately. For example:
 
-```
+```text
 r1[3] ... r1[31]              = 0              x never gets past 7
 scr_bits[8] ... scr_bits[31]  = 0              the screen has only 8 rows
 scr_bits[1] ... scr_hi[7]     = scr_bits[0]    all pixels of a column are alike
@@ -394,7 +397,7 @@ The last line turns sixteen registers into one. The compiler noticed by itself t
 | after Yosys     | 158       | 495   |
 | after c2life.py | 30        | 183   |
 
-# 5: From gates to a pattern
+## 5: From gates to a pattern
 
 Now we have a list of all the gates and registers, and how they are connected. Nothing in the list says *where* anything is.
 
@@ -477,7 +480,7 @@ let it in. Their rings open, and column 0 turns white. After 32 clocks, 15,728,6
 
 Every build compares the circuit with the same C program under gcc, and stops if they disagree. The finished patterns were tested in Life too: Tetris ran for 600 pictures without a wrong pixel.
 
-# 6: Running it at acceptable speed
+## 6: Running it at acceptable speed
 
 The repo provides a customized **viewer**. Its fast part for these circuits is `tiles.rs`. It looks for enough repetition in 75 x 75 blocks to choose that engine automatically; other patterns run in **gol_engines**, an existing simulator that it contains. The Linux viewer has a `--no-tiles` option to use ordinary HashLife for a direct comparison.
 
@@ -521,7 +524,7 @@ square is half a tile, 75 x 75 cells, and whose smallest step is 30 generations.
 | ordinary HashLife (gol_engines) | 97 s      | 94 s      | 25 s      |
 | cut along the tiles             | 14 s      | 2.5 s     | 2.3 s     |
 
-# 7: The programs
+## 7: The programs
 
 ### Quick start
 
@@ -597,21 +600,25 @@ The walk through the maze is built in: stop, turn, walk on. The map looks the sa
 A turning cube with shaded sides, a fire made of three waves, and a flight over hills. In the cube, each edge is a straight line, so the next column needs
 one addition per edge. All formulas are explained at the top of each file.
 
-# 8: Make your own
+## 8: Make your own
 
 Setup on Ubuntu, or Windows with WSL:
 
-    cd compiler
-    sudo apt install clang gcc g++ make git zlib1g-dev python3-pip python3-venv
-    python3 -m venv venv && . venv/bin/activate
-    pip install yowasp-yosys python-sat numpy
-    g++ -O3 -march=native -std=c++17 -o pnr pnr.cpp
-    g++ -O3 -march=native -ffast-math -o flick flick.cpp
-    git clone https://github.com/CakeML/game-of-life
+```bash
+cd compiler
+sudo apt install clang gcc g++ make git zlib1g-dev python3-pip python3-venv
+python3 -m venv venv && . venv/bin/activate
+pip install yowasp-yosys python-sat numpy
+g++ -O3 -march=native -std=c++17 -o pnr pnr.cpp
+g++ -O3 -march=native -ffast-math -o flick flick.cpp
+git clone https://github.com/CakeML/game-of-life
+```
 
 You also need `bgolly`, the command-line program that comes with the [Golly source code](https://golly.sourceforge.io/). Obtain the Golly distribution that includes it, or build it using the instructions in its source archive (`docs/Build.html`). The compiler uses it to create the .mc file and calibrate the display. Supply the path to the executable (an absolute path is easiest). Then:
 
-    python3 c2mc.py examples/bar.c --screen 8x8 -o bar.mc --gates game-of-life/gates --bgolly path/to/bgolly
+```bash
+python3 c2mc.py examples/bar.c --screen 8x8 -o bar.mc --gates game-of-life/gates --bgolly path/to/bgolly
+```
 
 On a modest 2-core machine, the bar takes about 10 seconds, Tetris (`--screen 12x19`) a minute or two, the raycaster (`--screen 40x30`) about 8 minutes. At the
 end it tells you the number for "Picture every". The very first run also tests all gadgets, which takes about 3 minutes more.
@@ -682,7 +689,7 @@ Tips that made a real difference:
 `c2life.py` is a step of the pipeline, but it can also be run by itself, to compare a program with gcc or to use the older black-and-white screen.
 `examples/small` has programs for it.
 
-# 9: Room for improvement
+## 9: Room for improvement
 
 The current pipeline works, but it is in no way optimal. There is a lot of room for improvement, for example:
 
@@ -693,8 +700,7 @@ The current pipeline works, but it is in no way optimal. There is a lot of room 
 - **Wires.** A wire carries the same bit for a whole clock. Carlini showed wires that carry eight different bits one after the other, which could make circuits much smaller.
 - **Speed.** Only Tetris moves at a pleasant speed.
 
-# 10: Related work
-
+## 10: Related work
 
 **Machines in Life.** Conway's rules appeared in 1970, and soon after them Gosper's glider gun, the first endless stream of gliders. That is where signals begin.
 In 1982 the book *Winning Ways* argued that Life can compute anything, with gliders as bits and collisions as gates. Gosper published HashLife in 1984. Paul Rendell built a real Turing machine in
@@ -709,18 +715,18 @@ proved that these gates work, in [GOL in GOL in HOL](https://arxiv.org/abs/2504.
 
 **Tools.** Clife uses the gate files from [CakeML/game-of-life](https://github.com/CakeML/game-of-life), the simulator [gol_engines](https://github.com/das67333/gol_engines) by Suleiman Kazimov, and Golly, Yosys and clang.
 
-
 ## What is in the repo
 
-    patterns/            .mc files ready to run on Conway's game of life programs
-    viewer/life-multicore    the viewer, one file, for 64-bit Linux
-    viewer/life-web.html     the same viewer inside one web page, for any system
-    viewer/source/       the source code of both
-    compiler/            the compiler, with examples
-    docs/                pictures for this page
+```text
+patterns/            .mc files ready to run on Conway's game of life programs
+viewer/life-multicore    the viewer, one file, for 64-bit Linux
+viewer/life-web.html     the same viewer inside one web page, for any system
+viewer/source/       the source code of both
+compiler/            the compiler, with examples
+docs/                pictures for this page
+```
 
-
-### Work in progress: version 2
+## Work in progress: version 2
 
 ![the first room of a level in Doom's map format, in Life](docs/level.png)
 
@@ -735,8 +741,6 @@ Version 2 is not in this repo yet. It is an experiment to see how much bigger th
 The picture above is the first test. The map is part of the first level of [Freedoom](https://freedoom.github.io/), a free game for Doom's engine. The program uses the map's own tree to find out which walls are in front, as Doom does, but the drawing code is not Doom's. There are no textures and no monsters, and the walk is fixed.
 
 It takes 10,233 gates, 727 registers and 65,536 clocks for one picture, about 15 minutes on the laptop above. So far only the first picture has been calculated in Life, and all its 4,800 pixels are the same as with gcc.
-
-
 
 ## Licences
 
