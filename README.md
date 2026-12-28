@@ -2,10 +2,10 @@
 
 Clife is a compiler pipeline that turns programs written in a subset of C into self-contained circuits made of Conway's Game of Life cells, with a built-in display also made of cells.
 
-![Raycaster in Conway's Game of Life](docs/raycaster.gif)
+![Cube in Conway's Game of Life](docs/cube_zoom_small_.gif)
 
 
-<p align="left"><em>Above: A simplified raycaster somewhat resembling Doom, recorded in real time on a Lenovo Legion Pro 7 Gen 10, 24 cores: about 2 to 3 seconds per "frame". The player key inputs are currently hardcoded, not interactive.</em></p>
+<p align="left"><em>Above: The cube running in Life, shown at two scales: the whole field at 2,919,628,800 generations per second, and a zoomed-in view at 5 generations per second.</em></p>
 
 <p align="center">
   <img src="docs/tetris_life.gif" width="23%" alt="Tetris running in Life">
@@ -21,7 +21,7 @@ The programmable "display" also lives in Game of life, it is made of cells. The 
 A WIP pipeline version 2 with a memory is in progress, increasing options of what's possible, and has drawn its [first picture of a Doom-format level](#work-in-progress-version-2):
 
 <p align="center">
-  <a href="#work-in-progress-version-2"><img src="docs/level.png" width="45%" alt="the first room of a Doom-format level in Life"></a>
+  <a href="#work-in-progress-version-2"><img src="docs/doomish_compacted_1.gif" width="100%" alt="Doomish running in Life: the circuit, a view of the whole field, and the game screen"></a>
 </p>
 
 **Want to run it?** From the root of the repo, on 64-bit Linux (x86-64), or Windows with WSL:
@@ -709,16 +709,6 @@ proved that these gates work, in [GOL in GOL in HOL](https://arxiv.org/abs/2504.
 
 **Tools.** Clife uses the gate files from [CakeML/game-of-life](https://github.com/CakeML/game-of-life), the simulator [gol_engines](https://github.com/das67333/gol_engines) by Suleiman Kazimov, and Golly, Yosys and clang.
 
-
-## Correctness and verification
-
-Myreen and Carneiro formally verified nearly all of the gadgets used in this pronect, but not in every direction used here, and not the circuits assembled by Clife.
-
-- `c2mc.py` simulates the gate list and compares every column it draws with the native program under gcc, for 3,000 clocks by default (`--clocks` changes this). It refuses to continue if they disagree. `fuzz.py` also compares randomly generated C programs with gcc.
-- `celllib.py` tests the gadgets in all four orientations in actual Life and measures their signal delays. The SAT proof in part 4 covers the register equivalences, not the entire C-to-Life translation.
-- `pack.py` and `screen4.py` check connectivity and timing. `pack.run` can read the register loops from a running Life pattern and compare them to the logical state at every clock, and `runscreen4.py` can compare the cells of the screen pixels with reference patterns for all four shades. These Life-level checks are separate from the shorter gcc check performed automatically at the start of every build.
-- In earlier project tests, Tetris ran for 600 pictures (two games) with no wrong pixels, and the first 50 pictures of the raycaster were checked, as well as a few pictures of cube, fire and hills. The tile-aligned simulator was compared with Golly and ordinary gol_engines, cell for cell, after up to three raycaster pictures. These are test cases, not a proof for every possible circuit.
-- In a separate check of the supplied files on a Linux machine, the first two pictures of each of the five patterns were compared with the corresponding C program under gcc: all 9,352 measured pixel shades matched. The two simulator engines were also run for 60 generations from the same Tetris pattern; the complete saved cell fields matched.
 
 ## What is in the repo
 
