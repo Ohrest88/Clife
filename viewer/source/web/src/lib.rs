@@ -47,7 +47,7 @@ extern "C" fn start(mem_mib: u32) {
         // SAFETY: the text outlives the call.
         unsafe { report(text.as_ptr(), text.len()) };
     }));
-    let sim = sim::Sim::new(1, mem_mib, false, Arc::default());
+    let sim = sim::Sim::new(1, mem_mib, false, false, Arc::default());
     VIEWER.set(Some(Viewer { sim, film: record::Recorder::default(), data: vec![] }));
 }
 

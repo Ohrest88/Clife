@@ -40,7 +40,7 @@ const Q={bx:0,by:0,dark:0,top:0,px:null}; // squint: box in cells, black and whi
 let grid=null,lastPx=null;const tz=n=>{let k=0;while(k<60&&!(n>>BigInt(k)&1n))k++;return k;};
 let busy=0,wait=false,sent=0,dirty=true,last=null,ext=null,lastStep=0,rate=null,cells=null;
 const dpr=()=>devicePixelRatio||1,msg=m=>$('msg').textContent=m||'';
-async function call(path,body){let r;try{r=await fetch(path,{method:'POST',body});}catch{throw Error('The program is not running. Start it again and open the new address it prints.');}if(!r.ok)throw Error(await r.text());return new Uint8Array(await r.arrayBuffer());}
+async function call(path,body){let r;try{r=await fetch(path,{method:'POST',body});}catch{throw Object.assign(Error('The program is not running. Start it again and open the new address it prints.'),{gone:true});}if(!r.ok)throw Error(await r.text());return new Uint8Array(await r.arrayBuffer());}
 // Commands that replace the pattern. The program stops a running step to answer them.
 async function command(path,body,fit){busy++;msg('');$('stat').textContent='Working…';try{const [c,e,s,...n]=new TextDecoder().decode(await call(path,body)).split('\n');$('cores').value=c;$('name').textContent=n.join('\n');setGrid(s);ext=e.split(' ').map(Number);S.tiles=ext[4]>0;setK(S.k);if(fit)fitView();return true;}catch(e){msg(e.message);$('stat').textContent='';}finally{busy--;dirty=true;}}
 function size(){cv.width=Math.round(innerWidth*dpr());cv.height=Math.round(innerHeight*dpr());dirty=true;paint();}
@@ -58,24 +58,27 @@ for(const i of['bx','by']){$(i).onchange=e=>{const v=+e.target.value,ok=v>=1&&v<
 $('find').onclick=measure;$('dark').oninput=e=>{Q.dark=Q.top*e.target.value/100;levels();};$('dark').onkeydown=e=>e.stopPropagation();
 function paintScreen(){if(!last||!last.screen||!grid)return;const [c,r]=grid,q=Math.max(1,Math.floor(Math.min(cv.width*.94/c,(cv.height-190*dpr())/r)));ctx.imageSmoothingEnabled=false;const x=Math.round((cv.width-c*q)/2),y=Math.round((cv.height-60*dpr()-r*q)/2);ctx.fillStyle='#2b3340';ctx.fillRect(x-2,y-2,c*q+4,r*q+4);ctx.drawImage(off,x,y,c*q,r*q);}
 const slowMs=()=>S.k<0?[0,33,100,250,1000][-S.k]:0;
-async function frame(step){wait=true;dirty=false;sent=performance.now();const mode=S.shade,scr=mode=='screen',squ=mode=='squint',v=scr?{x:0,y:0,z:0,w:1,h:1}:view(),n=S.n,q=new URLSearchParams({...v,k:Math.max(0,S.k),n,...(squ?{bx:Q.bx||1,by:Q.by||1}:{}),screen:scr?1:0,step:step?1:0});
+// An answer can get lost while the program is fine, for example when the browser gives up on a very long step. So ask again before believing that it stopped.
+let lost=false;
+async function alive(){for(let i=0;i<15;i++){try{await call('film-state');return true;}catch(e){if(!e.gone)return true;}$('stat').textContent='Looking for the program…';await new Promise(f=>setTimeout(f,1000));}return false;}
+async function frame(step){wait=true;const back=lost;lost=false;dirty=false;sent=performance.now();const mode=S.shade,scr=mode=='screen',squ=mode=='squint',v=scr?{x:0,y:0,z:0,w:1,h:1}:view(),n=S.n,q=new URLSearchParams({...v,k:Math.max(0,S.k),n,...(squ?{bx:Q.bx||1,by:Q.by||1}:{}),screen:scr?1:0,step:step?1:0});
  try{const a=await call('frame?'+q),i=a.indexOf(10),[g,pop,fill,ms,left,...st]=new TextDecoder().decode(a.subarray(0,i)).split(' '),status=st.join(' '),px=a.subarray(i+1);
   if(squ&&px.length&&S.shade==mode){Q.px=new Float32Array(px.slice().buffer);last=v;levels();}
   else if(px.length&&S.shade==mode){const [iw,ih]=scr?grid:[v.w,v.h],im=new ImageData(iw,ih),o=new Uint32Array(im.data.buffer),L=scr?GREY:S.shade=='bright'?BRIGHT:LUT;for(let j=0;j<px.length;j++)o[j]=L[px[j]];off.width=iw;off.height=ih;off.getContext('2d').putImageData(im,0,0);last=scr?{screen:true}:v;paint();}
-  if(R.on&&step&&+left==0&&status=='ok'&&px.length&&S.shade==mode)await shoot(scr);
+  const there=back&&n&&BigInt(g)%BigInt(n)==0n;if(R.on&&(step||there)&&+left==0&&status=='ok'&&px.length&&S.shade==mode)await shoot(scr);if(back&&n&&!there&&!S.play&&!S.stop)S.one=true;
   // A picture that needs many steps: keep asking until it is reached, or until paused.
   const more=step&&+left>0&&status=='ok';if(more&&!S.play&&!S.stop)S.one=true;if(step){$('prog').hidden=!n||!(+left>0);$('prog').firstChild.style.width=n?100*(1-Number(left)/Number(n))+'%':0;}
   const G=BigInt(g),t=performance.now();$('gen').textContent=G.toLocaleString('en');$('pop').textContent=+pop<1e15?(+pop).toLocaleString('en'):(+pop).toExponential(3);
   if(!rate||!S.play||G<rate.g)rate={g:G,t,v:0};else if(t-rate.t>1000){rate={v:Number(G-rate.g)*1000/(t-rate.t),g:G,t};}
   $('stat').textContent='Memory '+Math.round(fill*100)+'%'+(step&&!n?', step took '+(+ms<10?ms:Math.round(ms).toLocaleString('en'))+' ms':'')+(rate.v?', '+Math.round(rate.v).toLocaleString('en')+' generations/s':'');
   if(status!='ok'&&status!='cancelled'){msg(status);play(false);}
- }catch(e){msg(e.message);play(false);dirty=false;}finally{wait=false;unseen();}}
+ }catch(e){if(e.gone&&await alive()){lost=dirty=true;}else{msg(e.message);play(false);dirty=false;}}finally{wait=false;unseen();}}
 // Browsers stop drawing hidden tabs; a recording carries on.
 function unseen(){if(document.hidden&&R.on){const go=()=>next(performance.now());slowMs()?setTimeout(go,slowMs()):go();}}
 function tick(t){requestAnimationFrame(tick);next(t);}
 function next(t){if(wait){if(!busy&&performance.now()-sent>400)$('stat').textContent='Calculating this step… '+((performance.now()-sent)/1000).toFixed(1)+' s';return;}if(busy)return;
  if(cells){const c=cells;cells=null;command('cells?on='+c.on,c.p.map(a=>a.join(' ')).join('\n'));return;}
- const due=S.one||(S.play&&t-lastStep>=slowMs()-4);if(!due&&!dirty)return;if(due){lastStep=t;S.one=false;}frame(due);}
+ const due=!lost&&(S.one||(S.play&&t-lastStep>=slowMs()-4));if(!due&&!dirty)return;if(due){lastStep=t;S.one=false;}frame(due);}
 // Recording: every finished picture is kept by the program, without the panels around it.
 const R={on:false,busy:false,n:0,w:0,h:0,c:document.createElement('canvas')};
 function showFilm(){$('count').textContent=R.n.toLocaleString('en')+(R.n==1?' picture':' pictures');$('film').hidden=!R.on&&!R.n;for(const i of['gif','mp4','discard'])$(i).disabled=!R.n||R.busy;$('rec').textContent=R.on?'Stop recording':R.n?'Record more':'Record';$('rec').classList.toggle('on',R.on);$('rec').setAttribute('aria-pressed',R.on);}

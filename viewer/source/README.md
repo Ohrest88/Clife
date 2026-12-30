@@ -23,6 +23,7 @@ If there is a recording that you have not saved, it waits ten minutes, so you ca
     --no-browser    only print the address
     --stay          keep running when the page is closed
     --no-tiles      always use gol_engines, also for circuits (to compare)
+    --only-hashlife calculate circuits with HashLife only, without the shortcut for long steps (to compare)
 
 ## Circuits made of 150 x 150 tiles
 
@@ -34,6 +35,23 @@ patterns still run on gol_engines. Measured on 2 cores with 5 GB, a 40 x 30 rayc
 
     gol_engines   97 s, 94 s, 25 s
     tiles.rs      14 s, 2.5 s, 2.3 s
+
+## Long steps: only what changes (src/signals.rs)
+
+In a circuit, most wires do nothing most of the time. What is in a tile depends only on the ships that came in during the
+last few ticks, so it only has to be looked at again when a wire that leads into it changes. For steps of 7,680
+generations or more the viewer uses that:
+
+1. When a file is opened, it looks for the 15 known tiles (in all four rotations), follows the wires between them, and treats every
+   screen pixel as one piece. What it found, filled in again, must give exactly the same cells as the file. If it does not,
+   or if anything is unknown, HashLife does all the work as before.
+2. During a step it only passes on changes: which wire changed, and when that arrives at the next gate.
+3. At the end of the step it fills in all cells. What a tile looks like is worked out with the rules of Life from the ships
+   that came in, once for every case, and remembered. Screen pixels are calculated with HashLife, also once for every case.
+
+What each tile does and how long it takes (src/tiles.bin.gz) was measured in Life with random inputs. That is a test, not a
+proof. Whole fields were compared with HashLife, cell for cell; `--only-hashlife` turns this off, so you can check it yourself.
+Shorter steps still use HashLife.
 
 In this mode - and + go through 1, 15, 30, 60, 120 ... generations.
 
@@ -73,4 +91,5 @@ GPL-3.0. The gol_engines folder is a copy of https://github.com/das67333/gol_eng
 by Suleiman Kazimov. Changes: src/quadtree/view.rs and hashtable/region.rs were added (all nodes in one
 memory region), tasks fetch memory ahead (Prepared in parallel_executors/common.rs), the node hash was replaced, small hooks were added in hashlife.rs, mod.rs and
 lib.rs, and the command-line tool, benchmarks and tests were left out.
+The tiles in src/tiles.bin.gz are the ones the compiler uses; see its licence note.
 Recording uses the gif crate (MIT/Apache-2.0) and OpenH264 by Cisco (BSD-2-Clause).

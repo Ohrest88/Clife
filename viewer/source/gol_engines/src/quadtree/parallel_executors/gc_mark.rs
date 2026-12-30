@@ -45,6 +45,8 @@ impl<'a, Meta: Default + Sync> GcMarkExecutor<'a, Meta> {
         seed_roots(&queues[0], self.roots);
 
         crate::platform::scope(|scope| {
+            // life-multicore: joined below, because glibc can crash when it detaches a thread that is just ending.
+            let mut all = Vec::new();
             for queue in queues {
                 let worker = MarkWorker {
                     mem: self.mem,
@@ -54,8 +56,9 @@ impl<'a, Meta: Default + Sync> GcMarkExecutor<'a, Meta> {
                     local: Vec::new(),
                     retain_results: self.retain_results,
                 };
-                scope.spawn(move || worker.run());
+                all.push(scope.spawn(move || worker.run()));
             }
+            all.into_iter().for_each(|t| t.join().unwrap());
         });
 
         println!("Time spent on gc mark executor: {:?}", timer.elapsed());

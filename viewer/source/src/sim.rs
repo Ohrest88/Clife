@@ -76,9 +76,19 @@ impl Engine {
 
 pub struct Sim {
     engine: Engine,
+    /// The fast way through a circuit of known tiles, if the pattern is one.
+    signals: Option<tiles::signals::Signals>,
+    /// `signals` is ahead of the cells in `engine`.
+    ahead: bool,
+    /// Generations since the pattern was put in.
+    since: u64,
+    /// `since` when the cells were last filled in.
+    shown: u64,
     token: CancellationToken,
     /// Never use tiles.rs (--no-tiles).
     plain: bool,
+    /// Calculate every step with HashLife (--only-hashlife).
+    hashlife: bool,
     cores: usize,
     mem_mib: u32,
     start: load::Loaded,
@@ -89,18 +99,29 @@ pub struct Sim {
 }
 
 impl Sim {
-    pub fn new(cores: usize, mem_mib: u32, plain: bool, stop: Arc<Interrupt>) -> Self {
+    pub fn new(cores: usize, mem_mib: u32, plain: bool, hashlife: bool, stop: Arc<Interrupt>) -> Self {
         let blank = load::from_leaves(HashMap::new());
         let engine = Engine::Any(HashLifeEngine::new(16, 1), ViewCache::default());
-        Sim { engine, token: CancellationToken::default(), plain, cores, mem_mib, start: (blank, BigInt::default(), None), screen: None, generation: BigInt::default(), name: "No pattern open".into(), stop }
+        Sim { engine, signals: None, ahead: false, since: 0, shown: 0, token: CancellationToken::default(), plain, hashlife, cores, mem_mib, start: (blank, BigInt::default(), None), screen: None, generation: BigInt::default(), name: "No pattern open".into(), stop }
     }
 
     fn put(&mut self, p: &Pattern) -> Result<(), String> {
+        // A pixel with its edges, which are a little wider than the part that is looked at.
+        let pixels: Vec<[f64; 4]> = self.screen.iter().flat_map(|s| (0..s.cols * s.rows).map(|i| {
+            let (x, y) = (s.at[0] + (i % s.cols) as f64 * s.at[2], s.at[1] + (i / s.cols) as f64 * s.at[3]);
+            // Three rings of tiles around it, and 200 cells of its edge that are not looked at.
+            let w = 150. * (((s.size + 400.) / 30.).ceil() * 30. / 150.).ceil();
+            [x - 500., y - 500., x - 200. + w + 300., y - 200. + w + 300.]
+        })).collect();
         // Free the old table before making a new one.
         self.engine = Engine::Any(HashLifeEngine::new(16, 1), ViewCache::default());
         self.token = CancellationToken::default();
+        (self.signals, self.ahead, self.since, self.shown) = (None, false, 0, 0);
         let tiles = if self.plain { None } else { tiles::TileEngine::load(p, self.mem_mib, self.cores, &self.token) };
-        if let Some(e) = tiles {
+        if let Some(mut e) = tiles {
+            if !self.hashlife {
+                self.signals = tiles::signals::Signals::read(&mut e, &pixels);
+            }
             self.engine = Engine::Tiles(e);
         } else {
             self.put_any(p)?;
@@ -119,9 +140,9 @@ impl Sim {
     }
 
     pub fn open(&mut self, (p, generation, screen): load::Loaded, name: &str) -> Answer {
+        self.screen = screen.clone();
         self.put(&p)?;
         self.generation = generation.clone();
-        self.screen = screen.clone();
         self.start = (p, generation, screen);
         self.name = name.into();
         self.about()
@@ -147,12 +168,34 @@ impl Sim {
             return "cancelled".into();
         }
         let full = if WEB { "Out of memory at this step size. Choose more memory below, or lower the speed with −." } else { "Out of memory at this step size. Restart with a larger --memory, or lower the speed with −." };
+        let to = self.since + n;
+        if let (Engine::Tiles(e), Some(s)) = (&mut self.engine, &mut self.signals)
+            && to % 60 == 0 && n >= 60 * 128 && to / 30 >= s.now()
+        {
+            match s.advance(e, to / 30, REPORT) {
+                Ok(at) => {
+                    self.generation += at * 30 - self.since;
+                    (self.since, self.ahead) = (at * 30, true);
+                    return "ok".into();
+                }
+                Err(_) => {
+                    // Stopped on the way: this moment is as good as any other.
+                    let at = s.now();
+                    self.generation += at * 30 - self.since;
+                    (self.since, self.ahead) = (at * 30, true);
+                    return "cancelled".into();
+                }
+            }
+        }
+        self.fresh();
         if let Engine::Tiles(e) = &mut self.engine {
             // Full steps are 30 * 2^k generations; whatever does not fit is done first, in one short step.
             let (r, k) = (n % 30, (n / 30).trailing_zeros().min(most.saturating_sub(2)));
             let (done, by) = if r != 0 { (e.short_step(r as u32), r) } else { (e.step(k), 30 << k) };
             match done {
                 Ok(()) => {
+                    self.since += by;
+                    self.shown = self.since;
                     self.generation += by;
                     return "ok".into();
                 }
@@ -176,6 +219,21 @@ impl Sim {
             Err(e) if e.is::<UpdateCancelled>() => "cancelled".into(),
             Err(_) => full.into(),
         }
+    }
+
+    /// Fills in the cells if only the signals were worked out so far.
+    fn fresh(&mut self) {
+        if !std::mem::take(&mut self.ahead) {
+            return;
+        }
+        let (Engine::Tiles(e), Some(s)) = (&mut self.engine, &mut self.signals) else { return };
+        if s.show(e).is_err() {
+            // Not a circuit as we know them after all: go back to the last cells, and on from there the ordinary way.
+            self.signals = None;
+            self.generation -= self.since - self.shown;
+            self.since = self.shown;
+        }
+        self.shown = self.since;
     }
 
     /// Run towards the next generation that is a multiple of `every`, in steps of at most 2^k.
@@ -270,6 +328,9 @@ impl Sim {
             (true, 0) => (0, self.step(k)),
             (true, n) => self.advance(n, k),
         };
+        if left == 0 || status != "ok" {
+            self.fresh();
+        }
         let ms = t.elapsed().as_secs_f64() * 1000.;
         let pop = self.engine.live_cells();
         let mut out = format!("{} {pop} {} {ms:.1} {left} {status}\n", self.generation, self.engine.fill()).into_bytes();
@@ -290,6 +351,9 @@ impl Sim {
 
     /// Answers one request of the page.
     pub fn run(&mut self, path: &str, query: &HashMap<String, String>, body: &[u8]) -> Answer {
+        if path != "frame" {
+            self.fresh();
+        }
         match path {
             "frame" => self.frame(query),
             "about" => self.about(),
@@ -300,8 +364,9 @@ impl Sim {
             }
             "reset" => {
                 let (p, g, s) = self.start.clone();
+                self.screen = s;
                 self.put(&p)?;
-                (self.generation, self.screen) = (g, s);
+                self.generation = g;
                 self.about()
             }
             "clear" => self.open((load::from_leaves(HashMap::new()), BigInt::default(), None), "Drawing"),

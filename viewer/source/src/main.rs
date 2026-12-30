@@ -148,8 +148,8 @@ fn available_mib() -> u32 {
 
 fn main() {
     let physical = num_cpus::get_physical();
-    let (mut cores, mut gb, mut port, mut file, mut browser, mut plain, mut stay) = (physical, 0f64, 0u16, None, true, false, false);
-    let usage = "Usage: life-multicore [PATTERN] [--cores N] [--memory GB] [--port N] [--no-browser] [--no-tiles] [--stay]";
+    let (mut cores, mut gb, mut port, mut file, mut browser, mut plain, mut hashlife, mut stay) = (physical, 0f64, 0u16, None, true, false, false, false);
+    let usage = "Usage: life-multicore [PATTERN] [--cores N] [--memory GB] [--port N] [--no-browser] [--no-tiles] [--only-hashlife] [--stay]";
     let mut args = std::env::args().skip(1);
     let fail = |m: String| -> ! {
         eprintln!("{m}\n{usage}");
@@ -163,6 +163,7 @@ fn main() {
             "--port" => port = value().parse().unwrap_or_else(|_| fail("--port must be a number".into())),
             "--no-browser" => browser = false,
             "--no-tiles" => plain = true,
+            "--only-hashlife" => hashlife = true,
             "--stay" => stay = true,
             "-h" | "--help" => return println!("{usage}"),
             _ if a.starts_with('-') => fail(format!("Unknown option {a}")),
@@ -185,7 +186,7 @@ fn main() {
     }
 
     let stop = Arc::new(Interrupt::default());
-    let mut sim = Sim::new(cores, mem_mib, plain, stop.clone());
+    let mut sim = Sim::new(cores, mem_mib, plain, hashlife, stop.clone());
     if let Some(f) = file {
         let name = std::path::Path::new(&f).file_name().map_or(f.clone(), |n| n.to_string_lossy().into_owned());
         let r = std::fs::read(&f).map_err(|e| e.to_string()).and_then(|d| load::parse(&d)).and_then(|p| sim.open(p, &name));

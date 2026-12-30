@@ -11,6 +11,9 @@ use gol_engines::{CancellationToken, Pattern, PatternNode, Picture, platform};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 
+#[path = "signals.rs"]
+pub mod signals;
+
 const S: usize = 75;
 /// Generations of the smallest full step.
 const T: u32 = 30;
@@ -182,6 +185,8 @@ pub struct TileEngine {
     k: u32,
     empty: Vec<u32>,
     root: u32,
+    /// Another field that must survive a clean-up; 0 is none.
+    aside: u32,
     level: usize,
     workers: Vec<Worker>,
     epoch: u64,
@@ -221,6 +226,7 @@ impl TileEngine {
             k: 0,
             empty: vec![],
             root: 0,
+            aside: 0,
             level: 0,
             workers: (0..cores as u32).map(|id| Worker { id, free: 0..0, f: Box::new([[[0; ROWS]; 5]; 2]) }).collect(),
             epoch: 0,
@@ -628,7 +634,14 @@ impl TileEngine {
                     go(w);
                 } else {
                     let go = &go;
-                    std::thread::scope(|s| workers.iter_mut().for_each(|w| drop(std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, move || go(w)))));
+                    std::thread::scope(|s| {
+                        // Every thread is joined, never let go. Dropping a handle detaches the thread, and glibc then
+                        // still looks at it once; if it has just ended, its memory may be gone and the program crashes.
+                        let (me, others) = workers.split_first_mut().unwrap();
+                        let all: Vec<_> = others.iter_mut().filter_map(|w| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, move || go(w)).ok()).collect();
+                        go(me);
+                        all.into_iter().for_each(|t| t.join().unwrap());
+                    });
                 }
                 done = out.load(Relaxed);
             } else {
@@ -691,6 +704,9 @@ impl TileEngine {
         }
         let mut todo = self.empty[1..].to_vec();
         todo.push(self.root);
+        if self.aside != 0 {
+            todo.push(self.aside);
+        }
         let mark = |todo: &mut Vec<u32>| {
             while let Some(x) = todo.pop() {
                 if x & LEAF == 0 && self.nodes.at(x).next.swap(1, Relaxed) == 0 {
@@ -735,6 +751,7 @@ impl TileEngine {
         }
         let empty = self.empty.iter().map(|&e| at(e)).collect();
         let root = at(self.root);
+        let aside = if self.aside == 0 { 0 } else { at(self.aside) };
         self.heads.zero();
         for i in 1..n {
             let q = self.nodes.at(i);
@@ -761,6 +778,7 @@ impl TileEngine {
         }
         self.empty = empty;
         self.root = root;
+        self.aside = aside;
         self.most = self.most.max(n);
         self.used.store(new, Relaxed);
         self.workers.iter_mut().for_each(|w| w.free = 0..0);
@@ -779,20 +797,20 @@ impl TileEngine {
         if !(11..=40).contains(&size) {
             return None;
         }
-        // First only look: how many blocks have something in them, and how many different ones are there?
-        let mut r = Reader { p, live: HashMap::new(), kinds: HashMap::new(), seen: 0, half: 1 << (size - 1), size };
+        let mut r = Reader { p, live: HashMap::default(), seen: 0 };
+        let all = [(p.get_root(), size, -(1i64 << (size - 1)), -(1i64 << (size - 1)))];
         let mut l = 1;
         while (S as i64) << l < 1 << size {
             l += 1;
         }
         let corner = -((S as i64) << (l - 1));
-        if !r.look(l, corner, corner) || r.seen < 1000 || r.kinds.len() * 8 > r.seen {
-            return None;
-        }
         let mut e = TileEngine::new(mem_mib, cores, token.clone());
         let mut w = e.workers.swap_remove(0);
-        e.root = r.build(&e, l, corner, corner, &mut w);
+        e.root = r.build(&all, &e, l, corner, corner, &mut w);
         e.level = l;
+        if r.seen < 1000 || r.strange(&e) {
+            return None;
+        }
         e.workers.insert(0, w);
         (e.root != 0).then_some(e)
     }
@@ -1032,14 +1050,14 @@ impl TileEngine {
     }
 }
 
+/// A node of the quadtree that reaches into the area being looked at: number, size as a power of two, and corner.
+type Piece = (u32, u32, i64, i64);
+
 /// Cuts an ordinary quadtree into 75 x 75 blocks.
 struct Reader<'a> {
     p: &'a Pattern,
-    live: HashMap<u32, bool>,
-    kinds: HashMap<Cells, ()>,
+    live: HashMap<u32, bool, std::hash::BuildHasherDefault<signals::Fx>>,
     seen: usize,
-    half: i64,
-    size: u32,
 }
 impl Reader<'_> {
     fn alive(&mut self, n: u32) -> bool {
@@ -1055,34 +1073,36 @@ impl Reader<'_> {
             }
         }
     }
-    /// Is there a live cell in the square of `z` cells? (x, y) is its corner, seen from the node's corner.
-    fn any(&mut self, n: u32, l: u32, x: i64, y: i64, z: i64) -> bool {
-        let s = 1i64 << l;
-        if x >= s || y >= s || x + z <= 0 || y + z <= 0 || !self.alive(n) {
-            return false;
-        }
-        if x <= 0 && y <= 0 && x + z >= s && y + z >= s {
-            return true;
-        }
-        match *self.p.get_node(n) {
-            PatternNode::Leaf(v) => (0..64).any(|i| v >> i & 1 == 1 && (x..x + z).contains(&(i % 8)) && (y..y + z).contains(&(i / 8))),
-            PatternNode::Node { nw, ne, sw, se } => {
-                let h = s / 2;
-                self.any(nw, l - 1, x, y, z) || self.any(ne, l - 1, x - h, y, z) || self.any(sw, l - 1, x, y - h, z) || self.any(se, l - 1, x - h, y - h, z)
+    /// The living pieces that touch the square of 2^l blocks at (x, y), none of them much larger than it.
+    fn near(&mut self, from: &[Piece], l: usize, x: i64, y: i64) -> Vec<Piece> {
+        let z = (S as i64) << l;
+        let mut out = vec![];
+        let mut todo = from.to_vec();
+        while let Some((n, k, a, b)) = todo.pop() {
+            let s = 1i64 << k;
+            if a >= x + z || b >= y + z || a + s <= x || b + s <= y || !self.alive(n) {
+                continue;
+            }
+            match *self.p.get_node(n) {
+                PatternNode::Node { nw, ne, sw, se } if s > z => {
+                    let h = s / 2;
+                    todo.extend([(nw, k - 1, a, b), (ne, k - 1, a + h, b), (sw, k - 1, a, b + h), (se, k - 1, a + h, b + h)]);
+                }
+                _ => out.push((n, k, a, b)),
             }
         }
+        out
     }
-    fn get(&mut self, n: u32, l: u32, x: i64, y: i64, o: &mut Cells) {
-        let s = 1i64 << l;
-        let z = S as i64;
-        if x >= s || y >= s || x + z <= 0 || y + z <= 0 || !self.alive(n) {
+    fn get(&mut self, (n, k, a, b): Piece, x: i64, y: i64, o: &mut Cells) {
+        let (s, z) = (1i64 << k, S as i64);
+        if a >= x + z || b >= y + z || a + s <= x || b + s <= y || !self.alive(n) {
             return;
         }
         match *self.p.get_node(n) {
             PatternNode::Leaf(v) => {
                 for j in 0..8 {
                     let row = v >> (8 * j) & 255;
-                    let (a, b) = (-x, j - y);
+                    let (a, b) = (a - x, b + j - y);
                     if row != 0 && (0..z).contains(&b) {
                         let m = if a >= 0 { u128::from(row) << a } else { u128::from(row) >> -a } & ((1u128 << S) - 1);
                         o[b as usize][0] |= m as u64;
@@ -1092,44 +1112,42 @@ impl Reader<'_> {
             }
             PatternNode::Node { nw, ne, sw, se } => {
                 let h = s / 2;
-                self.get(nw, l - 1, x, y, o);
-                self.get(ne, l - 1, x - h, y, o);
-                self.get(sw, l - 1, x, y - h, o);
-                self.get(se, l - 1, x - h, y - h, o);
+                self.get((nw, k - 1, a, b), x, y, o);
+                self.get((ne, k - 1, a + h, b), x, y, o);
+                self.get((sw, k - 1, a, b + h), x, y, o);
+                self.get((se, k - 1, a + h, b + h), x, y, o);
             }
         }
     }
-    fn cells(&mut self, x: i64, y: i64) -> Cells {
+    /// The block at (x, y); None if it is empty.
+    fn cells(&mut self, near: &[Piece], x: i64, y: i64) -> Option<Cells> {
         let mut o = [[0; 2]; S];
-        self.get(self.p.get_root(), self.size, x + self.half, y + self.half, &mut o);
-        o
+        near.iter().for_each(|&n| self.get(n, x, y, &mut o));
+        o.as_flattened().iter().any(|&w| w != 0).then_some(o)
     }
-    fn something(&mut self, l: usize, x: i64, y: i64) -> bool {
-        self.any(self.p.get_root(), self.size, x + self.half, y + self.half, (S as i64) << l)
+    /// Too many different blocks: this is not made of repeating tiles.
+    fn strange(&self, e: &TileEngine) -> bool {
+        self.seen >= 3000 && e.leaves_used.load(Relaxed) as usize * 8 >= self.seen || self.seen > 4_000_000 * 4
     }
-    /// Counts blocks; false as soon as it is clear that they do not repeat.
-    fn look(&mut self, l: usize, x: i64, y: i64) -> bool {
-        if !self.something(l, x, y) {
-            return true;
-        }
-        if l == 0 {
-            let c = self.cells(x, y);
-            self.kinds.insert(c, ());
-            self.seen += 1;
-            return self.seen < 4_000_000 && (self.seen < 3000 || self.kinds.len() * 8 < self.seen);
-        }
-        let h = (S as i64) << (l - 1);
-        self.look(l - 1, x, y) && self.look(l - 1, x + h, y) && self.look(l - 1, x, y + h) && self.look(l - 1, x + h, y + h)
-    }
-    fn build(&mut self, e: &TileEngine, l: usize, x: i64, y: i64, w: &mut Worker) -> u32 {
-        if !self.something(l, x, y) {
+    /// Puts the blocks into the engine. 0 as soon as it is clear that they do not repeat.
+    fn build(&mut self, from: &[Piece], e: &TileEngine, l: usize, x: i64, y: i64, w: &mut Worker) -> u32 {
+        let near = self.near(from, l, x, y);
+        if near.is_empty() {
             return e.empty[l];
         }
         if l == 0 {
-            return e.leaf(&self.cells(x, y));
+            let Some(c) = self.cells(&near, x, y) else { return e.empty[0] };
+            self.seen += 1;
+            return if self.strange(e) { 0 } else { e.leaf(&c) };
         }
         let h = (S as i64) << (l - 1);
-        let c = [(0, 0), (h, 0), (0, h), (h, h)].map(|(i, j)| self.build(e, l - 1, x + i, y + j, w));
+        let mut c = [0; 4];
+        for (i, c) in c.iter_mut().enumerate() {
+            *c = self.build(&near, e, l - 1, x + (i as i64 & 1) * h, y + (i as i64 >> 1) * h, w);
+            if *c == 0 {
+                return 0;
+            }
+        }
         e.node(c, w)
     }
 }
