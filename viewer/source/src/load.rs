@@ -5,9 +5,9 @@ use std::{collections::HashMap, io::Read};
 const NOT_LIFE: &str = "is not supported. gol_engines only runs standard Life (B3/S23) on an unbounded grid.";
 
 /// Where a pattern has a built-in screen. Read from a comment in the .mc file:
-///   #C screen X Y DX DY COLUMNS ROWS SIZE FULL
+///   #C screen X Y DX DY COLUMNS ROWS SIZE FULL [1]
 /// Pixel (i, j) is the square of SIZE cells whose top-left cell is (X + i*DX, Y + j*DY),
-/// and it counts as white when FULL of its cells are alive.
+/// and it counts as white when FULL of its cells are alive. A 1 at the end: the pixels are made of ordinary tiles.
 #[derive(Clone)]
 pub struct Screen {
     pub at: [f64; 4],
@@ -15,16 +15,17 @@ pub struct Screen {
     pub rows: usize,
     pub size: f64,
     pub full: f64,
+    pub tiles: bool,
 }
 impl Screen {
     fn read(s: &str) -> Option<Screen> {
         let n: Vec<f64> = s.split_whitespace().map(|t| t.parse().ok().filter(|v: &f64| v.is_finite())).collect::<Option<_>>()?;
-        let ok = n.len() == 8 && (1. ..=1024.).contains(&n[4]) && (1. ..=1024.).contains(&n[5]) && n[6] >= 1. && n[7] >= 1.;
-        ok.then(|| Screen { at: [n[0], n[1], n[2], n[3]], cols: n[4] as usize, rows: n[5] as usize, size: n[6], full: n[7] })
+        let ok = (n.len() == 8 || n.len() == 9) && (1. ..=1024.).contains(&n[4]) && (1. ..=1024.).contains(&n[5]) && n[6] >= 1. && n[7] >= 1.;
+        ok.then(|| Screen { at: [n[0], n[1], n[2], n[3]], cols: n[4] as usize, rows: n[5] as usize, size: n[6], full: n[7], tiles: n.get(8) == Some(&1.) })
     }
     pub fn comment(&self) -> String {
         let [x, y, dx, dy] = self.at;
-        format!("#C screen {x} {y} {dx} {dy} {} {} {} {}\n", self.cols, self.rows, self.size, self.full)
+        format!("#C screen {x} {y} {dx} {dy} {} {} {} {}{}\n", self.cols, self.rows, self.size, self.full, if self.tiles { " 1" } else { "" })
     }
 }
 pub type Loaded = (Pattern, BigInt, Option<Screen>);

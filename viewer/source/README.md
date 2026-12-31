@@ -48,6 +48,10 @@ generations or more the viewer uses that:
 2. During a step it only passes on changes: which wire changed, and when that arrives at the next gate.
 3. At the end of the step it fills in all cells. What a tile looks like is worked out with the rules of Life from the ships
    that came in, once for every case, and remembered. Screen pixels are calculated with HashLife, also once for every case.
+4. A gate that is an AND of a clock and something that is off cannot do anything, so it does not hear of the clock until the other
+   input comes on. In a large circuit most registers rest most of the time; this saves more than nine tenths of the work there.
+5. Long loops that store bits (the memories made by version 2 of Clife) are kept as a list of bits, and straight wires as one piece
+   each instead of tile by tile.
 
 What each tile does and how long it takes (src/tiles.bin.gz) was measured in Life with random inputs. That is a test, not a
 proof. Whole fields were compared with HashLife, cell for cell; `--only-hashlife` turns this off, so you can check it yourself.
@@ -78,6 +82,7 @@ program is needed. The first picture sets the size.
   counts the live cells inside each big pixel and shows that share as grey, without frames or gaps. It knows nothing else
   about the pattern. The comment is `#C screen X Y DX DY COLUMNS ROWS SIZE FULL`: the first square's top-left cell, the
   distance between squares, their number and size in cells, and how many live cells count as white.
+  A 1 at the end means that the screen is made of ordinary tiles, not of glider guns.
 
 ## Good to know
 

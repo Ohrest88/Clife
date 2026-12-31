@@ -107,7 +107,7 @@ impl Sim {
 
     fn put(&mut self, p: &Pattern) -> Result<(), String> {
         // A pixel with its edges, which are a little wider than the part that is looked at.
-        let pixels: Vec<[f64; 4]> = self.screen.iter().flat_map(|s| (0..s.cols * s.rows).map(|i| {
+        let pixels: Vec<[f64; 4]> = self.screen.iter().filter(|s| !s.tiles).flat_map(|s| (0..s.cols * s.rows).map(|i| {
             let (x, y) = (s.at[0] + (i % s.cols) as f64 * s.at[2], s.at[1] + (i / s.cols) as f64 * s.at[3]);
             // Three rings of tiles around it, and 200 cells of its edge that are not looked at.
             let w = 150. * (((s.size + 400.) / 30.).ceil() * 30. / 150.).ceil();

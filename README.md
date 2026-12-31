@@ -16,11 +16,11 @@ Clife is a compiler pipeline that turns programs written in a subset of C into s
 
 The programmable "display" also lives in Game of life, it is made of cells. The final .mc is self-contained, this means it can be opened, for example in Golly, but it would be much slower (and possibly hangig), this repo provides two viewers that are much faster on these patterns: a program for Linux, and a web page. Both reuse [gol_engines](https://github.com/das67333/gol_engines), an existing Game of Life simulator, for ordinary patterns, and add a custom HashLife for these circuits. The web page contains the same Rust simulation code as the program, compiled to WebAssembly.
 
-A WIP pipeline version 2 with a memory is in progress, increasing options of what's possible, and has drawn its [first picture of a Doom-format level](#work-in-progress-version-2):
-
-<p align="center">
-  <a href="#work-in-progress-version-2"><img src="docs/doomish_compacted_1.gif" width="100%" alt="Doomish running in Life: the circuit, a view of the whole field, and the game screen"></a>
-</p>
+> There is also a separate [version 2](#version-2-a-big-memory) of the compiler, with a real memory, `malloc`, recursion and `float`. The same method runs Doom: its original C code, with about 100 lines changed, turned into a circuit that plays the first level of [Freedoom](https://freedoom.github.io/). All the changes to Doom's code are in the folder [`doom/`](doom/).
+>
+> <p align="center">
+>   <a href="#version-2-a-big-memory"><img src="docs/doom-in-life-annotated-10fps.gif" width="75%" alt="Doom running in Life: the circuit, a view of the whole field, and the game screen"></a>
+> </p>
 
 **Want to run it?** From the root of the repo, on 64-bit Linux (x86-64), or Windows with WSL:
 
@@ -29,9 +29,9 @@ chmod +x viewer/life-multicore
 ./viewer/life-multicore patterns/tetris.mc
 ```
 
-Or open `viewer/life-web.html` in a browser and drop in `patterns/tetris.mc`. In either viewer, enter `19660800` into **Picture every**, select **Screen: measured greys** and press **Play**. See [part 7](#7-the-programs) for the other patterns.
+Or open `viewer/life-web.html` in a browser and drop in `patterns/tetris.mc`. In either viewer, enter `19660800` into **Picture every**, select **Screen: Cells: by density** and press **Play**. See [part 7](#7-the-programs) for the other patterns.
 
-There is some amazing previous work that this project reused parts and ideas from, like the [Quest for Tetris](https://codegolf.stackexchange.com/questions/11880), Carlini's blog post [series about circuits in Life](https://nicholas.carlini.com/writing/2020/digital-logic-game-of-life.html), Magnus Myreen and Mario Carneiro's [GOL in GOL in HOL](https://arxiv.org/abs/2504.00263) and its [code](https://github.com/CakeML/game-of-life), and many others (more at the end). Some of the previous work predates the age of AI assistants, so hats off to them. This was a one-person job: the idea, direction and steering are mine, the actual code was AI-written.
+There is some amazing previous work that this project reused parts and ideas from, like the [Quest for Tetris](https://codegolf.stackexchange.com/questions/11880), Carlini's blog post [series about circuits in Life](https://nicholas.carlini.com/writing/2020/digital-logic-game-of-life.html), Magnus Myreen and Mario Carneiro's [GOL in GOL in HOL](https://arxiv.org/abs/2504.00263) and its [code](https://github.com/CakeML/game-of-life), and many others (more at the end). This was a one-person job: the idea, direction and steering are mine, the actual code was AI-written.
 
 ## How does it work?
 
@@ -55,7 +55,8 @@ Here, the main idea was to remove the computer itself, which removes a few layer
 8. [Make your own](#8-make-your-own): setup, and which C you can use
 9. [Room for improvement](#9-room-for-improvement)
 10. [Related work](#10-related-work)
-11. [licences](#licences)
+11. [Version 2](#version-2-a-big-memory): a second compiler with a big memory
+12. [Licences](#licences)
 
 ## 1: Overview
 
@@ -246,8 +247,7 @@ switched on, each of its splitters throws a stream of ships across the pixel, an
 | light | the inner one: a coarse grid    |
 | white | all three: lines close together |
 
-The intention is that if you zoom out and the lines melt together into grey (but how that is done, depends on what program is used to step and render the pattern). The viewer's **measured greys** do the same with numbers: they count the living
-cells inside each pixel and show that share as a shade.
+The intention is that if you zoom out and the lines melt together  (but how that is done, depends on what program is used to step and render the pattern).
 
 One pixel is 13,500 x 14,100 cells, 90 tiles wide. That sounds like madness, but part 6 shows why size is almost free. A pixel
 that does not change is very cheap to advance once its repeated evolution is cached.
@@ -602,6 +602,8 @@ one addition per edge. All formulas are explained at the top of each file.
 
 ## 8: Make your own
 
+This part is about the compiler in `compiler/`, for small and fast programs. For `malloc`, recursion, `float` or a lot of memory, see [version 2](#version-2-a-big-memory).
+
 Setup on Ubuntu, or Windows with WSL:
 
 ```bash
@@ -694,8 +696,8 @@ Tips that made a real difference:
 The current pipeline works, but it is in no way optimal. There is a lot of room for improvement, for example:
 
 - **Input.** Nobody can press a key yet. One wire could be left open at the edge, so that a person can put a ship on it.
-- **Memory.** Every bit is a register of 4 x 4 tiles, so a program can only remember tens of bytes. [Version 2](#work-in-progress-version-2) tries a real memory.
-- **Functions.** A function that is called in ten places is built ten times. It could be built once and shared.
+- **Memory.** Every bit is a register of 4 x 4 tiles, so a program can only remember tens of bytes. [Version 2](#version-2-a-big-memory) has a real memory, but is slower.
+- **Functions.** A function that is called in ten places is built ten times. It could be built once and shared, as version 2 does.
 - **Number sizes.** Numbers often take more bits than they need, unless you limit them by hand in the C code. The compiler could work out more of that by itself.
 - **Wires.** A wire carries the same bit for a whole clock. Carlini showed wires that carry eight different bits one after the other, which could make circuits much smaller.
 - **Speed.** Only Tetris moves at a pleasant speed.
@@ -723,24 +725,29 @@ viewer/life-multicore    the viewer, one file, for 64-bit Linux
 viewer/life-web.html     the same viewer inside one web page, for any system
 viewer/source/       the source code of both
 compiler/            the compiler, with examples
+compiler-v2/         version 2: a separate compiler, for programs that need a memory
 docs/                pictures for this page
 ```
 
-## Work in progress: version 2
+## Version 2: a big memory
 
-![the first room of a level in Doom's map format, in Life](docs/level.png)
+![a maze that digs and solves itself, in Life](docs/maze.gif)
 
-*One picture of a level in Doom's map format, 80 x 60 pixels. Top left: the circuit. The rest is the screen.*
+`compiler-v2/` is a second compiler. It is completely separate and uses nothing from `compiler/`. There is no processor in it either, but the program is built around one big memory:
 
-Version 2 is not in this repo yet. It is an experiment to see how much bigger the programs can get. What is new:
+- **A real memory (as opposoed registers), 4 KB to 4 MB.** The memory stores numbers of 32 bits, in 32 long loops: the first loop has the first bit of every number, the second loop the second bit, and so on. The bits fly round as spaceships, one behind the other. To read a number, a single ship is delayed by exactly the time that this number needs to come round, so that it meets its 32 bits when they pass.
+- **Most of C.** `malloc`, recursion, pointers to functions, `float` and `double`.
+- **Functions are built once** and shared by everyone who calls them.
+- **Supporot for a bigger (taller) screen,** - up to 124 x 63 dots. The v1 compiler draws a whole column at once and can have 32 rows at most. V2 sets every dot by itself, which also means it's slower.
 
-- **A real memory of 8 KB.** Eight long loops, one for each bit of a byte. Each loop holds 8,192 bits that fly round one behind the other. To read a byte, a single ship is delayed by exactly the right time, so that it meets the right bits when they come by.
-- **Smaller circuits.** The compiler moves values between registers less often, and works out simple values again instead of storing them. The raycaster goes from 2,294 to 2,150 gates.
-- **A bigger screen.** Up to 64 rows instead of 32.
+It is much slower for small programs: Tetris takes 40 clocks per picture with the first compiler and 12,968 with this one. So use `compiler/` for small and fast programs, and `compiler-v2/` for the ones that need a memory. Its [README](compiler-v2/README.md) has the setup and a comparison.
 
-The picture above is the first test. The map is part of the first level of [Freedoom](https://freedoom.github.io/), a free game for Doom's engine. The program uses the map's own tree to find out which walls are in front, as Doom does, but the drawing code is not Doom's. There are no textures and no monsters, and the walk is fixed.
+To run the maze above, open `patterns/maze.mc.gz`, type `50453544960` into **Picture every** and choose **Cells: by density**.
 
-It takes 10,233 gates, 727 registers and 65,536 clocks for one picture, about 15 minutes on the laptop above. So far only the first picture has been calculated in Life, and all its 4,800 pixels are the same as with gcc.
+<p align="center">
+  <img src="docs/doom-in-life-annotated-10fps.gif" width="75%" alt="Doom running in Life: the circuit, a view of the whole field, and the game screen">
+</p>
+
 
 ## Licences
 
