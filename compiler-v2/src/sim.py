@@ -1,7 +1,7 @@
 """sim.py - Verilog to gates; the gates in a simulator, next to the same program on the PC"""
 import json, os, re, subprocess, sys
 import tileplace as tp
-from front import HERE, ROOT, BUILD, run, die
+from front import HERE, ROOT, BUILD, LOOSE, run, die
 def synth(p, work):
     W = lambda n: os.path.join(work, n); open(W("comb.v"), "w").write(p.comb)
     import shutil; shutil.copy(HERE + "/lcu.v", W("lcu.v")); s = "abc -script +strash;dc2;dc2;strash;map,-a -g AND,OR,XOR"
@@ -56,13 +56,21 @@ HARNESS = '''
 static long N_; static void ev(void){ if (++N_ >= MAX_) exit(0); }
 void pixel(unsigned x, unsigned y, unsigned s){ printf("P %u %u\\n", (y << 7 | x) & 8191, s & 3); ev(); } void frame(void){ static int n; puts("F"); if (++n >= PICS_) exit(0); }
 void screen2(unsigned x, unsigned lo, unsigned hi){ for (unsigned r = 0; r < ROWS_; r++) pixel(x, r, (lo >> r & 1) | (hi >> r & 1) << 1); if (x == C_ - 1) frame(); } void tick(void){ if (++N_ > 50*MAX_) exit(0); } void out(unsigned v){ printf("O %u\\n", v); ev(); }
+int fixmul(int a, int b){ return (long long)a * b >> 16; } int fixdiv(int a, int b){ return b ? ((long long)a << 16) / b : (a ^ b) < 0 ? 1 : -1; }
 static unsigned seed = 1; int rand(void){ seed = seed * 1103515245u + 12345u; return seed >> 16 & 32767; } void srand(unsigned s){ seed = s; }
 int TOP_(); int main(void){ TOP_(); return 0; }
 '''
+def wanted(f, pictures):
+    """what has to be drawn, out of a file"""
+    ev = [(a[0], *map(int, a[1:])) for a in (l.split() for l in open(f))]; n = [i for i, e in enumerate(ev) if e[0] == "F"]
+    if len(n) < pictures: die(f"{f} has only {len(n)} pictures: use --pictures {len(n)}")
+    return ev[:n[pictures-1]+1]
 def native(src, work, screen, events, pictures, defs=()):
     """the same program on the PC"""
-    W = lambda n: os.path.join(work, n); open(W("h.c"), "w").write(HARNESS); t = open(src).read(); top = "main" if re.search(r"\bmain\s*\(", t) else "main_"; c, r = screen or (1, 1); F = ["-m32", "-msse2", "-mfpmath=sse", "-O1", "-w", "-fwrapv", "-fno-strict-aliasing", "-fno-builtin", "-ffp-contract=off"]
-    run("clang", *F, "-c", "-Dmain=c_main", "-DCLIFE=1", f"-DCOLS_={c}", f"-DROWS_={r}", *[f"-D{x}" for x in defs], "-include", ROOT + "/lib/clife.h", src, "-o", W("u.o")); run("clang", *F, f"-DTOP_={'c_main' if top == 'main' else top}", f"-DROWS_={r}", f"-DC_={c}", f"-DMAX_={events}", f"-DPICS_={pictures or 1 << 30}", W("h.c"), W("u.o"), "-lm", "-o", W("native"))
+    W = lambda n: os.path.join(work, n); open(W("h.c"), "w").write(HARNESS); src = [src] if isinstance(src, str) else src; t = "\n".join(open(f, encoding="latin1").read() for f in src); top = "main" if re.search(r"\bmain\s*\(", t) else "main_"; c, r = screen or (1, 1); F = ["-m32", "-msse2", "-mfpmath=sse", "-O1", "-w", "-fwrapv", "-fno-strict-aliasing", "-fno-builtin", "-ffp-contract=off"]
+    o = [W(f"u{i}.o") for i in range(len(src))]
+    for f, x in zip(src, o): run("clang", *F, "-fcommon", *LOOSE, "-c", "-Dmain=c_main", "-DCLIFE=1", f"-DCOLS_={c}", f"-DROWS_={r}", *[f"-D{x}" for x in defs], "-include", ROOT + "/lib/clife.h", f, "-o", x)
+    run("clang", *F, f"-DTOP_={'c_main' if top == 'main' else top}", f"-DROWS_={r}", f"-DC_={c}", f"-DMAX_={events}", f"-DPICS_={pictures or 1 << 30}", W("h.c"), *o, "-lm", "-o", W("native"))
     o = subprocess.run([W("native")], capture_output=True, text=True, timeout=60).stdout; return [(a[0], *map(int, a[1:])) for a in (l.split() for l in o.splitlines())]
 def compare(got, want):
     g = [e[:{"F": 1, "O": 2, "P": 3}[e[0]]] for e in got]; n = min(len(g), len(want)); k = next((i for i in range(n) if g[i] != want[i]), None)

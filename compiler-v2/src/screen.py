@@ -57,13 +57,19 @@ class Screen:
             for z in B: V(y, s.PY-1, z); P(z, s.PY-1, "stop", 1)
     def follow(s):
         """travel time from the ports to every register: {(kind, number): {(column, row, bit): ticks}}, found by walking through the tiles"""
-        inp = {}
         def ports(x, y, g, k):
             if g == "wire": return [(x, y, k)], [(x, y, k)]
             _, _, i, o = cl.shape(g, k); return [(x+a, y+b, d) for a, b, d in i], [(x+a, y+b, d) for a, b, d in o]
-        for (x, y), l in s.t.items():
-            for g, k in l:
-                for j, p in enumerate(ports(x, y, g, k)[0]): assert p not in inp; inp[p] = (x, y, g, k, j)
+        near = sorted(((a, b) for a in range(5) for b in range(5)), key=sum)
+        def inp(p):
+            """the piece that a wire enters here"""
+            x, y, d = p
+            for a, b in near:
+                for g, k in s.t.get((x-a, y-b), ()):
+                    if g == "wire" and (a or b or k != d): continue
+                    i = ports(x-a, y-b, g, k)[0]
+                    if p in i: return x-a, y-b, g, k, i.index(p)
+            raise KeyError(p)
         end = {}; both = {}
         for q in range(s.cols):
             for r in range(s.rows):
@@ -74,7 +80,7 @@ class Screen:
             while st:
                 p, t = st.pop()
                 if p in end: out.append((end[p], t)); continue
-                x, y, g, k, j = inp[p]; o = ports(x, y, g, k)[1]
+                x, y, g, k, j = inp(p); o = ports(x, y, g, k)[1]
                 if (x, y) in both and g == "andR": out.append((("and", j, *both[x, y]), t)); continue
                 assert g[:2] in ("wi", "tu", "fo", "st"), (x, y, g)
                 for m, (a, b, d) in enumerate(o): st.append(((a+STEP[d][0], b+STEP[d][1], d), t + (5. if g == "wire" else s.lib[g, k][1][j, m][1])))

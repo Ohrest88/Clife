@@ -58,6 +58,8 @@ void anneal(){
   for(size_t i=fr.size()-1;i>0;i--)swap(fr[i],fr[(int)(rnd()*(i+1))]);
   if(small.size()>fr.size()){fprintf(stderr,"grid too small\n");exit(2);}
   for(size_t i=0;i<small.size();i++){auto&c=C[small[i]];c.sx=fr[i]%SX;c.sy=fr[i]/SX;site[fr[i]]=small[i];put(small[i]);}
+  bool warm=false; if(getenv("WARM")){                              // go on from a finished placement: a line x y variant for every cell
+    FILE*f=fopen(getenv("WARM"),"r"); if(f&&big.empty()){warm=true; site.assign(SX*SY,-1); for(size_t i=0;i<C.size();i++){int x,y,v; if(fscanf(f,"%d %d %d",&x,&y,&v)!=3){fprintf(stderr,"bad placement\n");exit(2);} auto&c=C[i]; if(c.fixed)continue; c.v=v;c.sx=x/P;c.sy=y/P;site[c.sy*SX+c.sx]=i;put(i);}} if(f)fclose(f);}
   vector<int> mv(small);mv.insert(mv.end(),big.begin(),big.end()); set<int> bigs(big.begin(),big.end());
   vector<char> isb(C.size(),0);for(int b:big)isb[b]=1;
   vector<int> st(N.size(),0);int stamp=0; double temp=0,R=max(SX,SY); long inner=(long)(effort*pow(mv.size(),1.333)); 
@@ -83,14 +85,14 @@ void anneal(){
     for(int q:cs)addc(q,-1);
     for(int i=os.size()-1;i>=0;i--)site[os[i].first]=os[i].second; for(auto&o:old){C[o.c].sx=o.sx;C[o.c].sy=o.sy;C[o.c].v=o.v;put(o.c);} for(int q:cs)addc(q,1); return false;};
   claim.assign((W+2*B)*(H+2*B),0);socc=claim;for(size_t i=0;i<C.size();i++)addc(i,1);
-  estdelay();sta(); double sum=0,sq=0;int k=0; for(size_t i=0;i<mv.size()*2;i++){double d;if(attempt(1e18,d)){sum+=d;sq+=d*d;k++;}} temp=20*sqrt(max(1.,sq/max(1,k)))/4;
-  int it=0; while(true){ estdelay();sta(); long acc=0; for(long i=0;i<inner;i++){double d;if(attempt(temp,d))acc++;}
+  estdelay();sta(); double sum=0,sq=0;int k=0; if(!warm)for(size_t i=0;i<mv.size()*2;i++){double d;if(attempt(1e18,d)){sum+=d;sq+=d*d;k++;}} temp=20*sqrt(max(1.,sq/max(1,k)))/4;
+  int it=0; while(!warm){ estdelay();sta(); long acc=0; for(long i=0;i<inner;i++){double d;if(attempt(temp,d))acc++;}
     double cost=0;for(size_t n=0;n<N.size();n++)cost+=ncost(n); double a=(double)acc/inner; R=max(1.,min((double)max(SX,SY),R*(1-.44+a)));
     if(++it%25==0)fprintf(stderr,"  anneal %d temp %.2f cost %.0f accept %.2f est.delay %.0f\n",it,temp,cost,a,worst);
     temp*=a>.96?.5:a>.8?.9:(a>.15?.95:.8); if(temp<0.003*cost/N.size())break;}
-  for(int i=0;i<3*inner;i++){double d;attempt(0,d);} estdelay();sta();
+  for(int i=0;!warm&&i<3*inner;i++){double d;attempt(0,d);} estdelay();sta();
   // second phase: connections that stay slow get heavier every round, so that they cannot take turns; the best placement is kept
-  int rounds=getenv("REFINE")?atoi(getenv("REFINE")):0; if(rounds){ double first=worst; vector<Cell> best=C; vector<int> bsite=site; double bw=1e18; double T0=getenv("RTEMP")?atof(getenv("RTEMP")):4; double gain=getenv("GAIN")?atof(getenv("GAIN")):.3;
+  int rounds=getenv("REFINE")?atoi(getenv("REFINE")):0; if(rounds){ cexp_=max(cexp_,8); double first=worst; vector<Cell> best=C; vector<int> bsite=site; double bw=1e18; double T0=getenv("RTEMP")?atof(getenv("RTEMP")):4; double gain=getenv("GAIN")?atof(getenv("GAIN")):.3;
     for(int q=0;q<rounds;q++){ estdelay();sta(); if(worst<bw&&Qp==0){bw=worst;best=C;bsite=site;} if(q%20==0)fprintf(stderr,"    refine %d: %.0f, best %.0f\n",q,worst,bw);
       for(auto&n:N)if(!n.clk)for(auto&k:n.s){double c=max(0.,(k.crit-.80)/.20); k.wt=k.wt*.97+gain*c*c*c;}
       R=max(2.,24.*(1-(double)q/rounds)); double tp=T0*(1-(double)q/rounds); for(long i=0;i<inner/3;i++){double d;attempt(tp,d);} }

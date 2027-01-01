@@ -61,6 +61,10 @@ functions, recursion, `malloc`, `calloc`, `realloc`, `free`, and small functions
 
 Not there: `long double`, `fmod`, `printf` (it does nothing), files, a keyboard. `sin` and `cos` differ from the PC's in the last digits.
 
+A program can have several C files: `clife.py main.c other.c ...`.
+
+For numbers with 16 bits after the point there are `fixmul(a, b)` and `fixdiv(a, b)`, much faster than `float`.
+
 For the screen (`lib/clife.h`, included by itself):
 
 ```c
@@ -77,10 +81,29 @@ void screen2(unsigned x, unsigned lo, unsigned hi);     /* a whole column, as in
 | `--stack 8K` | room for functions that call themselves. Without it: 2K, and larger if the test needs it |
 | `--steps N` | steps (of 8 clocks) per picture. Without it: 15% more than the slowest picture in the test |
 | `--pictures N` | how many pictures are compared with the PC before anything is built (6) |
+| `--registers N` | how many variables stay out of the memory (8). More is faster, but the circuit gets larger |
+| `--start FILE` | begin with a memory that was filled on the PC, see below |
 | `--check-only` | only the test |
 | `--gates DIR` | the folder with the gates (`game-of-life/gates`) |
 
 The test only sees the first pictures. If your program gets slower or needs more memory later, test more pictures or choose the sizes yourself.
+
+## A start that was prepared on the PC
+
+Some programs first have to read files or build tables. That can happen on the PC, and the circuit starts from the memory as it was right after that.
+`--start FILE` needs three files:
+
+- `FILE`: the memory from address 0 on. The first part, at least about 8 KB, has to be free for the compiler.
+- `FILE.names`: where every variable and function is, as `nm -S` writes it.
+- `FILE.pictures`: the pictures that the circuit has to draw, for the test: `P place shade` for a dot (place = 128 * row + column) and `F` at the end of a picture.
+
+Variables that never change after that become fixed numbers in the circuit. [`../doom`](../doom) shows how it is done.
+
+## Large circuits
+
+Above 12,000 gates the wiring gets its own way of working: the gates are placed close together, a first rough wiring shows where it is crowded, the
+gates there are moved apart, and then the real wiring begins. This can take hours. What is finished stays in the work folder, so the same command goes on
+after a break.
 
 ## How it was tested
 
@@ -99,8 +122,9 @@ This is testing, not a proof.
 | `lib/` | the C library: `malloc`, `float` and so on |
 | `src/front.py`, `lower.py` | C to simple instructions, and what is in the memory at the start |
 | `src/ir.py`, `functions.py`, `steps.py` | instructions to steps, and steps to logic and registers |
+| `src/start.py` | a memory that was filled on the PC |
 | `src/sim.py`, `gsim.cpp` | gates, and the test against the PC |
-| `src/layout.py`, `place.py`, `pnr.cpp` | places and wires for everything |
+| `src/layout.py`, `place.py`, `spread.py`, `pnr.cpp` | places and wires for everything |
 | `src/bigmem.py`, `loopmem.py`, `screen.py` | the memory and the screen |
 | `src/celllib.py`, `lifetiles.py`, `tileplace.py` | the gates as cells |
 | `src/mcwrite.cpp` | writes the `.mc` file |

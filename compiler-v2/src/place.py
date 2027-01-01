@@ -111,7 +111,7 @@ def fold(gates, const, keep):
     return res[::-1], keep, val
 
 class Layout:
-    def __init__(s, d, pins, pitch=5, fill=0.8, seed=1, effort=8, tw=1.0, log=print, ports=(), screen=None, filters=None, period=None, mem=None):
+    def __init__(s, d, pins, pitch=5, fill=0.8, seed=1, effort=8, tw=1.0, log=print, ports=(), screen=None, filters=None, period=None, mem=None, center=False, only=None):
         # ports: [(register name, tile row)] - bits brought out on the right-hand side
         # screen: (columns, rows, first port row): brings out row data and one gated write pulse per column
         # filters: ([time of each phase], {net: (phase number from 1, gate inputs it feeds)}) from flick.py, needs a fixed period (in ticks)
@@ -180,6 +180,8 @@ class Layout:
         tap0 = len(s.cells); s.cells += [["tap", [], [n]] for n in s.cks]
         area = sum((max(s.V[t][2][0][:2]) > pitch and 4 or 1) for t, _, _ in s.cells) * pitch**2
         side = max(int((area / fill) ** .5), 60, *[y + 4 for _, y, _ in s.outs] or [0], *([s.memtop - y0_ + 8] if s.mem else [])); side = max(side, int(os.environ.get("SIDE", 0))); side += (-side) % (2*pitch); s.W = s.H = side
+        if center:                                             # large: memory and screen wires in the middle, so that no way gets too long
+            s.center(side, y0_, y1_)
         t0 = time.time(); s.fix = {c: (side//2, -M, 0) if t == "tap" else (side+M-1, dict((c, y) for _, y, c in s.outs)[c], 0)
                                    for c, (t, _, _) in enumerate(s.cells) if t in ("tap", "pout")}; s.fix.update(s.fixm)
         goal = list(filters[0]) if filters else []
@@ -191,6 +193,7 @@ class Layout:
         else:
             s.pos = s.pnr({**{c: None for c in range(len(s.cells))}, **s.fix}, place=True)
             if keep: open(keep, "w").writelines(" ".join(map(str, p)) + "\n" for p in s.pos)
+        if only: return
         if keep and os.environ.get("STRETCH"):                    # the placement was made for a smaller distance between the gates
             q = int(os.environ["STRETCH"])
             for c, (x, y, v) in enumerate(s.pos):
@@ -241,6 +244,11 @@ class Layout:
         else: raise RuntimeError("could not find the right moment for the filters")
         s.pnr_time = time.time() - t0
 
+    def center(s, side, y0, y1):
+        dy = max(0, side//2 - (s.memtop - (y0 + y1)//2)); s.memtop += dy; s.memrow = {k: y + dy for k, y in s.memrow.items()}; s.fixm = {c: (x, y + dy, v) for c, (x, y, v) in s.fixm.items()}
+        r = [y for _, y, _ in s.outs]; dy = max(0, int(.46*side) - min(r)) & ~1; s.outs = [(n, y + dy, c) for n, y, c in s.outs]
+        for k in ("wires", "pulses"): s.d[k] = [(n, y + dy) for n, y in s.d.get(k, [])]
+
     def pnr(s, where, place=False):
         """call the C++ engine. where: cell -> (x, y, variant) or None if free to move"""
         types = list(s.V); L = [f"{s.W} {s.H} {s.pitch} {s.seed*7919+1} {s.effort} {s.tw} {len(types)}"]
@@ -254,6 +262,7 @@ class Layout:
         L.append(" ".join(map(str, s.cks))); env = dict(os.environ, **({"PLACE_ONLY": "1"} if place else {}), **({"MEMT": "-60000"} if s.mem else {}))
         if place and os.environ.get("DUMP"): open(os.environ["DUMP"], "w").write("\n".join(L))
         if not place and os.environ.get("DUMPR"): open(os.environ["DUMPR"], "w").write("\n".join(L)); raise SystemExit("written")
+        if not place and os.environ.get("PROBLEM"): open(os.environ["PROBLEM"], "w").write("\n".join(L))
         if not place and os.environ.get("ROUTESTATE"):            # go on from the wires of last time
             f = os.environ["ROUTESTATE"]; env.update(SAVE=f + ".n", SAVEN="1", LOAD=f + ".n" if os.path.exists(f + ".n") else f, RESUME="1"); 
             if os.path.exists(f + ".n"): env["LOADN"] = "1"
@@ -447,6 +456,24 @@ class Layout:
             lo, hi = arr(*drv[n]); w = s.conn[c, 0][1] + s.wait[0]; dset = hi + w - ar[c] - CK2D; s.slackd[c] = dset; s.need = max(s.need, dset)
             m = lo + w - (ar[c] + CK2D + PULSE)
             if m < 1: s.hold.append((c, m))
+        # what comes out of the memory: how long after it is there do the last registers (and clock switches) have it, measured from the tap
+        mq = {}
+        def arq(c, o):
+            if (c, o) in mq: return mq[c, o]
+            t, i, _ = s.cells[c]; r = None
+            if t == "min": r = 0.
+            elif t not in ("regp", "filt", "src", "tap", "cgate"):
+                for p, n in enumerate(i):
+                    a = arq(*drv[n])
+                    if a is not None: a += s.conn[c, p][1] + lim(t, s.pos[c][2], p, o)[1]; r = a if r is None else max(r, a)
+            mq[c, o] = r; return r
+        s.answer = -1e9
+        if s.mem:
+            for c, (t, i, _) in enumerate(s.cells):
+                if t not in ("regp", "cgp") or i[0] < 0: continue
+                a = arq(*drv[i[0]])
+                if a is not None: s.answer = max(s.answer, a + s.conn[c, 0][1] + (s.wait[0] - ar[c] - CK2D if t == "regp" else s.wait[3] - ckat(c, 1) - s.wait[4]))
+            k = next(c for c, (t, i, _) in enumerate(s.cells) if t == "mout" and i[0] == s.cells[s.goes][2][0]); s.answer += ckat(s.goes, 1) + s.wait[4] + s.conn[k, 0][1]          # ... and when the order goes off
         s.late = [0.]*len(s.taps)                     # earliest allowed tap position of each phase
         for c, j in s.phase.items():
             lo, hi = arr(*drv[s.cells[c][1][0]]); w = s.conn[c, 0][1]; s.late[j-1] = max(s.late[j-1], hi + w - CK2D - ckat(c, 1))

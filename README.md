@@ -16,7 +16,7 @@ Clife is a compiler pipeline that turns programs written in a subset of C into s
 
 The programmable "display" also lives in Game of life, it is made of cells. The final .mc is self-contained, this means it can be opened, for example in Golly, but it would be much slower (and possibly hangig), this repo provides two viewers that are much faster on these patterns: a program for Linux, and a web page. Both reuse [gol_engines](https://github.com/das67333/gol_engines), an existing Game of Life simulator, for ordinary patterns, and add a custom HashLife for these circuits. The web page contains the same Rust simulation code as the program, compiled to WebAssembly.
 
-> There is also a separate [version 2](#version-2-a-big-memory) of the compiler, with a real memory, `malloc`, recursion and `float`. The same method runs Doom: its original C code, with about 100 lines changed, turned into a circuit that plays the first level of [Freedoom](https://freedoom.github.io/). All the changes to Doom's code are in the folder [`doom/`](doom/).
+> There is also a separate [version 2](#version-2-a-big-memory) of the compiler, with a real memory, `malloc`, recursion and `float`. It can build Doom: its original C code, with about 150 lines changed, becomes a circuit that plays the first level of [Freedoom](https://freedoom.github.io/). The pattern, and everything needed to build it, is in [`doom/`](doom/).
 >
 > <p align="center">
 >   <a href="#version-2-a-big-memory"><img src="docs/doom-in-life-annotated-10fps.gif" width="75%" alt="Doom running in Life: the circuit, a view of the whole field, and the game screen"></a>
@@ -726,6 +726,7 @@ viewer/life-web.html     the same viewer inside one web page, for any system
 viewer/source/       the source code of both
 compiler/            the compiler, with examples
 compiler-v2/         version 2: a separate compiler, for programs that need a memory
+doom/                Doom for version 2: the C code, the changes, and how to build it
 docs/                pictures for this page
 ```
 
@@ -755,3 +756,4 @@ MIT, except:
 
 - `viewer/` is GPL-3.0. It contains a changed copy of gol_engines. Its recording uses the gif crate and Cisco's OpenH264 (BSD-2-Clause).
 - `patterns/` are made with the tiles from [CakeML/game-of-life](https://github.com/CakeML/game-of-life), which had no licence file in December 2026. The compiler asks you to download those tiles yourself.
+- `doom/` and `patterns/doom-level1.mc.gz` are GPL-2.0, because they are made from Doom's code. The level and its graphics are from Freedoom, with its own licence in `doom/`.

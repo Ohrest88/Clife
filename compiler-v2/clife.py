@@ -28,18 +28,19 @@ def tools(gates):
         if not os.path.exists(o) or os.path.getmtime(o) < os.path.getmtime(f): print("compiling", n, flush=True); subprocess.run(["g++", "-O3", "-march=native", "-w", "-pthread", "-o", o, f], check=True)
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("src"); ap.add_argument("-o", "--out"); ap.add_argument("--screen", type=dots, required=True, help="columns x rows")
+    ap.add_argument("src", nargs="+", help="one or more C files"); ap.add_argument("-o", "--out"); ap.add_argument("--screen", type=dots, required=True, help="columns x rows")
     ap.add_argument("--memory", type=bytes_, metavar="SIZE", help="4K to 4M, a power of two. Without it: as small as possible. More only helps malloc()")
     ap.add_argument("--stack", type=bytes_, metavar="SIZE", help="room for functions that call themselves (normally 2K)")
-    ap.add_argument("--steps", type=int, help="steps per picture (normally: a bit more than the slowest picture in the test)")
-    ap.add_argument("--pictures", type=int, default=6, help="pictures to compare with the PC before anything is built"); ap.add_argument("--clocks", type=int, default=40_000_000, help="longest test"); ap.add_argument("-D", dest="defs", action="append", default=[]); ap.add_argument("--gates", default=os.environ.get("GATES") or HERE + "/game-of-life/gates", help="the folder with the gates"); ap.add_argument("--work", default="work"); ap.add_argument("--check-only", action="store_true", help="stop after the test")
-    a = ap.parse_args(); a.gates = os.path.abspath(a.gates); tools(a.gates); os.environ["GATES"] = a.gates; t0 = time.time(); say = lambda *x: print(f"[{time.time()-t0:4.0f} s]", *x, flush=True); name = os.path.splitext(os.path.basename(a.src))[0]; out = a.out or name + ".mc"; work = os.path.join(os.path.abspath(a.work), name); os.makedirs(work, exist_ok=True)
-    import front, sim, layout
+    ap.add_argument("--start", metavar="FILE", help="the memory at the start, filled on the PC. Also needed: FILE.names (from nm -S) and FILE.pictures (what has to be drawn)")
+    ap.add_argument("--registers", type=int, default=8, metavar="N", help="how many variables stay out of the memory (normally 8); more is faster and larger"); ap.add_argument("--steps", type=int, help="steps per picture (normally: a bit more than the slowest picture in the test)")
+    ap.add_argument("--pictures", type=int, default=6, help="pictures to compare with the PC before anything is built"); ap.add_argument("--clocks", type=int, help="longest test"); ap.add_argument("-D", dest="defs", action="append", default=[]); ap.add_argument("--gates", default=os.environ.get("GATES") or HERE + "/game-of-life/gates", help="the folder with the gates"); ap.add_argument("--work", default="work"); ap.add_argument("--check-only", action="store_true", help="stop after the test")
+    a = ap.parse_args(); a.gates = os.path.abspath(a.gates); tools(a.gates); os.environ["GATES"] = a.gates; t0 = time.time(); say = lambda *x: print(f"[{time.time()-t0:4.0f} s]", *x, flush=True); name = os.path.splitext(os.path.basename(a.src[0]))[0]; out = a.out or name + ".mc"; work = os.path.join(os.path.abspath(a.work), name); os.makedirs(work, exist_ok=True)
+    import front, sim, layout, start; image = start.Image(a.start, a.start + ".names") if a.start else None
     stack, memory_ = a.stack, a.memory or 0
     while True:
-        p = front.compile(a.src, work, memory_ or None, a.screen, stack, grow=not a.memory, defs=a.defs); i = p.info
+        p = front.compile(a.src, work, memory_ or None, a.screen, stack, grow=not a.memory, defs=a.defs, nvar=a.registers, image=image); i = p.info
         say(f"{i['steps']} steps, {i['functions']} functions; memory {p.bytes:,} bytes" + (f", {i['heap'][1]-i['heap'][0]:,} of them for malloc" if i["heap"] else f", {p.used:,} used") + (f"; can call themselves: {', '.join(i['recursive'][:6])}" if i["recursive"] else ""))
-        d = sim.synth(p, work); say(f"{len(d['gates']):,} gates, {len(d['regs'])-len(d['stuck']):,} registers"); want = sim.native(a.src, work, a.screen, 2_000_000, a.pictures, a.defs); ev, note = sim.simulate(d, work, p.mem, a.clocks, a.pictures, grow=not (a.memory or a.stack)); n, k, g, h = sim.compare(ev, want)
+        d = sim.synth(p, work); say(f"{len(d['gates']):,} gates, {len(d['regs'])-len(d['stuck']):,} registers"); want = sim.wanted(a.start + ".pictures", a.pictures) if a.start else sim.native(a.src, work, a.screen, 2_000_000, a.pictures, a.defs); ev, note = sim.simulate(d, work, p.mem, a.clocks or max(40, 8*a.pictures)*1_000_000, a.pictures, grow=not (a.memory or a.stack)); n, k, g, h = sim.compare(ev, want)
         top = [int(x) for x in re.findall(r"TOP (\d+)", note)]; tight = any(t > e - i["room"]//4 for t, e in zip(top, i["tops"])); full = "FULL" in note
         if tight and not a.stack and i["room"] < 1 << 20: stack = 2*i["room"]; say(f"functions that call themselves need more than {i['room']:,} bytes of stack: trying {stack:,}"); continue
         if full and not a.memory and memory_ < 1 << 22: memory_ = 2*p.bytes; say(f"malloc() needs more: trying {memory_:,} bytes of memory"); continue

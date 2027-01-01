@@ -47,6 +47,8 @@ int strncmp(const char *a, const char *b, u32 n){ for (; n--; a++, b++){ if (*a 
 char *strcpy(char *d, const char *s){ char *r = d; while ((*d++ = *s++)); return r; }
 char *strcat(char *d, const char *s){ char *r = d; while (*d) d++; while ((*d++ = *s++)); return r; }
 char *strchr(const char *s, int c){ for (;; s++){ if (*s == (char)c) return (char*)s; if (!*s) return 0; } }
+i32 fixmul(i32 a, i32 b){ hw_mula(a); u32 l = hw_mulb(b), h = hw_mulhi(); return h << 16 | l >> 16; }
+i32 fixdiv(i32 a, i32 b){ hw_divn(a < 0 ? -a : a); hw_divd(b < 0 ? -b : b); hw_run(); hw_run(); hw_run(); hw_run(); hw_run(); hw_run(); u32 q = hw_divq(); return (a ^ b) < 0 ? -q : q; }
 int abs(int x){ return x < 0 ? -x : x; }
 static u32 seed = 1; int rand(void){ seed = seed * 1103515245u + 12345u; return seed >> 16 & 32767; } void srand(u32 s){ seed = s; }
 u32 __ctz(u32 x){ u32 n = 0; if (!x) return 32; while (!(x & 1)){ x >>= 1; n++; } return n; }
